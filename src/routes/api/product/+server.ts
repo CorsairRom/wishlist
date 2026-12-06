@@ -50,6 +50,18 @@ const goShopping = async (targetUrl: URL, locales: string[]) => {
         { url: targetUrl.toString(), resolvedUrl: resp.url, status: resp.statusCode, bodyLength: resp.body?.length },
         "Scraped product URL"
     );
+
+    // Un 403/404 con cuerpo no es un producto: es una página de error disfrazada. Devolverla hacía
+    // que el artículo quedara bautizado «404 page» y que la URL del usuario se reemplazara por la del
+    // error. Devolver vacío fuerza el respaldo con el solucionador.
+    if (resp.statusCode >= 400) {
+        logger.warn(
+            { url: targetUrl.toString(), status: resp.statusCode },
+            "Store answered with an error status, ignoring the body"
+        );
+        return {} as Metadata;
+    }
+
     return metadata;
 };
 
@@ -118,8 +130,39 @@ const fetchThroughSolver = async (targetUrl: URL): Promise<Metadata | null> => {
     }
 };
 
+/**
+ * Títulos que no son de un producto sino de un muro o de una página de error. Si el nombre que
+ * devuelve el scraper calza con alguno, el dato no sirve.
+ */
+const BOGUS_TITLE =
+    /^(4\d\d\b|error\b|access denied|p[aá]gina no encontrada|pardon our interruption|verify your browser|just a moment|attention required|robot check|are you a human)/i;
+
+/** Detecta URLs de página de error, como la que deja AliExpress al bloquear: /s/error/404?status=403 */
+const looksLikeErrorUrl = (resolved: string | undefined | null): boolean => {
+    if (!resolved) {
+        return false;
+    }
+    try {
+        const parsed = new URL(resolved);
+        return /\/s\/error\/|\/error\/|status=4\d\d/i.test(parsed.pathname + parsed.search);
+    } catch {
+        return false;
+    }
+};
+
 const hasUsableMetadata = (metadata: Metadata) => {
     const { name, title, image } = metadata as Metadata & { name?: string | null };
+
+    // Muchos sitios devuelven 200 con una página de bloqueo en vez del producto. Si el título es de
+    // error o la URL resuelta apunta a una página de error, no hay nada usable aunque haya imagen.
+    if (looksLikeErrorUrl((metadata as Record<string, unknown>).url as string | undefined)) {
+        return false;
+    }
+    const etiqueta = (name || title || "").toString().trim();
+    if (etiqueta && BOGUS_TITLE.test(etiqueta)) {
+        return false;
+    }
+
     return Boolean(name || title || image);
 };
 
