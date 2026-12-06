@@ -280,6 +280,17 @@ export const GET: RequestHandler = async ({ request, url }) => {
             }
         }
 
+        logger.info(
+            {
+                name: (metadata as Record<string, unknown>).name,
+                title: (metadata as Record<string, unknown>).title,
+                image: (metadata as Record<string, unknown>).image,
+                url: (metadata as Record<string, unknown>).url,
+                precio: (metadata as Record<string, unknown>).price
+            },
+            "Metadata lista para responder"
+        );
+
         if (isCaptchaResponse(metadata)) {
             error(424, $t("errors.product-information-not-available"));
         }
