@@ -171,6 +171,27 @@ const fetchThroughSolver = async (targetUrl: URL): Promise<Metadata | null> => {
     }
 };
 
+
+/**
+ * Parámetros que solo sirven para el seguimiento de la tienda. AliExpress, cuando los recibe, responde
+ * con su página de error en vez del producto, así que se quitan antes de consultar y también se
+ * guardan fuera del link del artículo.
+ */
+const PARAMS_DE_SEGUIMIENTO =
+    /^(spm|algo_pvid|algo_exp_id|algo_expid|pdp_ext_f|pdp_npi|curPageLogUid|utparam-url|gps-id|scm|scm_id|scm-url|pvid|_t|aff_fcid|aff_fsk|aff_platform|aff_trace_key|tt|sk|shareId|businessType|platform|terminal_id|afSmartRedirect|gatewayAdapt|bizType|spreadType|social_params|spreadCode|invitationCode|fromPage|eval|order)$/i;
+
+const cleanProductUrl = (targetUrl: URL): URL => {
+    const limpia = new URL(targetUrl.toString());
+    const sobrantes: string[] = [];
+    limpia.searchParams.forEach((_v, k) => {
+        if (PARAMS_DE_SEGUIMIENTO.test(k)) {
+            sobrantes.push(k);
+        }
+    });
+    sobrantes.forEach((k) => limpia.searchParams.delete(k));
+    return limpia;
+};
+
 /**
  * Títulos que no son de un producto sino de un muro o de una página de error. Si el nombre que
  * devuelve el scraper calza con alguno, el dato no sirve.
@@ -246,10 +267,12 @@ export const GET: RequestHandler = async ({ request, url }) => {
 
     if (encodedUrl) {
         const targetUrl = await getUrlOrError(decodeURI(encodedUrl));
+        // se consulta sin los parámetros de seguimiento: con ellos la tienda devuelve su página de error
+        const consultaUrl = cleanProductUrl(targetUrl);
 
         let metadata: Metadata;
         try {
-            metadata = await goShopping(targetUrl, locales);
+            metadata = await goShopping(consultaUrl, locales);
             if (isCaptchaResponse(metadata) && metadata.url) {
                 // retry with the resolved URL
                 metadata = await getUrlOrError(metadata.url).then((url) => goShopping(url, locales));
@@ -261,7 +284,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 
         // si el pedido directo no sirvió, se reintenta con el solucionador (si está configurado)
         if (isCaptchaResponse(metadata) || !hasUsableMetadata(metadata)) {
-            const solved = await fetchThroughSolver(targetUrl);
+            const solved = await fetchThroughSolver(consultaUrl);
             if (solved && !isCaptchaResponse(solved) && hasUsableMetadata(solved)) {
                 metadata = solved;
             }
@@ -299,8 +322,12 @@ export const GET: RequestHandler = async ({ request, url }) => {
             error(424, $t("errors.product-information-not-available"));
         }
 
-        if (metadata.url == metadata.image) {
-            metadata.url = targetUrl.toString();
+        // el link que se guarda va sin seguimiento, pero conservando la ruta que resolvió la tienda
+        const urlFinal = metadata.url && !looksLikeErrorUrl(metadata.url) ? metadata.url : consultaUrl.toString();
+        try {
+            metadata.url = cleanProductUrl(new URL(urlFinal)).toString();
+        } catch {
+            metadata.url = consultaUrl.toString();
         }
 
         return new Response(JSON.stringify(metadata));
