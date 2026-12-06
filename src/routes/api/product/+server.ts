@@ -88,6 +88,26 @@ const solverEndpoint = (): string | null => {
     return base.replace(/\/+$/, "") + "/v1";
 };
 
+/**
+ * Lee una etiqueta `<meta property="…" content="…">` directamente del HTML. Sirve como último
+ * recurso cuando las reglas del scraper no encuentran nada en la página.
+ */
+const ogContent = (html: string, propiedad: string): string | null => {
+    const patron = new RegExp(
+        `<meta[^>]+(?:property|name)=["']${propiedad}["'][^>]*content=["']([^"']+)["']`,
+        "i"
+    );
+    const alt = new RegExp(
+        `<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${propiedad}["']`,
+        "i"
+    );
+    const encontrado = html.match(patron) || html.match(alt);
+    if (!encontrado) {
+        return null;
+    }
+    return encontrado[1].replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+};
+
 const fetchThroughSolver = async (targetUrl: URL): Promise<Metadata | null> => {
     const endpoint = solverEndpoint();
     if (!endpoint) {
@@ -119,6 +139,27 @@ const fetchThroughSolver = async (targetUrl: URL): Promise<Metadata | null> => {
         }
 
         const metadata = await scraper({ html, url: data?.solution?.url || targetUrl.toString() });
+
+        // Algunos HTML no traen el bloque de datos que las reglas esperan y el scraper vuelve vacío.
+        // En ese caso se leen las etiquetas sociales directamente, que es de donde salen el nombre y
+        // la imagen en la mayoría de las tiendas.
+        const resuelto = metadata as Record<string, unknown>;
+        if (!resuelto.name && !resuelto.title && !resuelto.image) {
+            const titulo = ogContent(html, "og:title");
+            const imagen = ogContent(html, "og:image") || ogContent(html, "og:image:secure_url");
+            if (titulo) {
+                resuelto.title = titulo;
+            }
+            if (imagen) {
+                resuelto.image = imagen;
+            }
+            resuelto.url = data?.solution?.url || targetUrl.toString();
+            logger.info(
+                { url: targetUrl.toString(), titulo, imagen, via: "og-tags" },
+                "Scraper came back empty, used the social tags"
+            );
+        }
+
         logger.info(
             { url: targetUrl.toString(), via: "solver", bodyLength: html.length },
             "Scraped product URL through solver"
