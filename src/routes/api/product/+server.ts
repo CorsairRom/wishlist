@@ -123,6 +123,27 @@ const hasUsableMetadata = (metadata: Metadata) => {
     return Boolean(name || title || image);
 };
 
+/**
+ * Los links compartidos desde la app de AliExpress llevan el precio en la propia URL:
+ * `pdp_npi=6@dis!CLP!9503!7000!...`, donde el primero es el precio de lista y el segundo el vigente.
+ * Sirve cuando la tienda entrega una página vacía incluso al navegador, porque el dato viene en el
+ * link que la persona copió, no en la página.
+ */
+const priceFromShareUrl = (targetUrl: URL): { price: string; currency: string } | null => {
+    let decoded = targetUrl.toString();
+    try {
+        decoded = decodeURIComponent(decoded);
+    } catch {
+        // si no se puede decodificar se intenta con la cadena tal cual
+    }
+
+    const match = decoded.match(/!([A-Z]{3})!(\d{1,9}(?:\.\d+)?)!(\d{1,9}(?:\.\d+)?)/);
+    if (!match) {
+        return null;
+    }
+    return { currency: match[1], price: match[3] };
+};
+
 const getUrlOrError = async (url: string) => {
     const $t = await getFormatter();
     const safeUrl = await getSafeUrl(url);
@@ -159,6 +180,19 @@ export const GET: RequestHandler = async ({ request, url }) => {
             const solved = await fetchThroughSolver(targetUrl);
             if (solved && !isCaptchaResponse(solved) && hasUsableMetadata(solved)) {
                 metadata = solved;
+            }
+        }
+
+        // último recurso para el precio: el link compartido lo trae en sus parámetros
+        if (!(metadata as Record<string, unknown>).price) {
+            const sharePrice = priceFromShareUrl(targetUrl);
+            if (sharePrice) {
+                (metadata as Record<string, unknown>).price = sharePrice.price;
+                (metadata as Record<string, unknown>).currency = sharePrice.currency;
+                logger.info(
+                    { url: targetUrl.toString(), price: sharePrice.price },
+                    "Price taken from the share URL"
+                );
             }
         }
 
