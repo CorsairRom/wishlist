@@ -178,7 +178,7 @@ const fetchThroughSolver = async (targetUrl: URL): Promise<Metadata | null> => {
  * guardan fuera del link del artículo.
  */
 const PARAMS_DE_SEGUIMIENTO =
-    /^(spm|algo_pvid|algo_exp_id|algo_expid|pdp_ext_f|pdp_npi|curPageLogUid|utparam-url|gps-id|scm|scm_id|scm-url|pvid|_t|aff_fcid|aff_fsk|aff_platform|aff_trace_key|tt|sk|shareId|businessType|platform|terminal_id|afSmartRedirect|gatewayAdapt|bizType|spreadType|social_params|spreadCode|invitationCode|fromPage|eval|order)$/i;
+    /^(spm|algo_pvid|algo_exp_id|algo_expid|pdp_ext_f|pdp_npi|curPageLogUid|utparam-url|gps-id|scm|scm_id|scm-url|pvid|_t|aff_fcid|aff_fsk|aff_platform|aff_trace_key|tt|sk|shareId|businessType|platform|terminal_id|afSmartRedirect|gatewayAdapt|bizType|spreadType|social_params|spreadCode|invitationCode|fromPage|eval|order|matt_tool|matt_word|pdp_filters|ua|sid|wid|origin|noIndex|tracking_id|position|searchVariation|notification|fbclid|gclid)$/i;
 
 const cleanProductUrl = (targetUrl: URL): URL => {
     const limpia = new URL(targetUrl.toString());
@@ -189,6 +189,8 @@ const cleanProductUrl = (targetUrl: URL): URL => {
         }
     });
     sobrantes.forEach((k) => limpia.searchParams.delete(k));
+    // el fragmento (#origin=share, #polycard_client=…) tampoco identifica al producto
+    limpia.hash = "";
     return limpia;
 };
 
